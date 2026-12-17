@@ -1,0 +1,9 @@
+split,label,jumlah
+test,glioma,324
+test,meningioma,355
+test,notumor,400
+test,pituitary,351
+train,glioma,1297
+train,meningioma,1420
+train,notumor,1600
+train,pituitary,1406
