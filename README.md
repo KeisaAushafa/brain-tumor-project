@@ -1,263 +1,123 @@
-# Brain Tumor Classification Using CNN and SQL-Based Dataset Management
 
-## 1. Project Overview
+# Brain Tumor Classification Using CNN and SQL
 
-This project focuses on brain tumor classification using Magnetic Resonance Imaging (MRI) images through a Deep Learning approach, specifically Convolutional Neural Network (CNN).
+## Description
 
-The system is designed to process MRI image datasets, perform image preprocessing, train a CNN classification model, and evaluate its performance in classifying brain MRI images into four categories:
+This project implements a Convolutional Neural Network (CNN)
+to classify brain MRI images into four categories:
 
 - Glioma
 - Meningioma
 - No Tumor
 - Pituitary
 
-In addition to image classification, this project implements SQL-based database management to organize and analyze image dataset metadata. The metadata includes image identifiers, filenames, labels, image dimensions, file formats, dataset splits, file locations, and file sizes.
+The project also uses MySQL for image metadata management
+and dataset analysis.
 
-## 2. Project Objectives
+## Main Features
 
-The main objectives of this project are:
+1. Dataset duplicate detection using SHA-256.
+2. Dataset splitting into training, validation, and testing.
+3. MRI image preprocessing.
+4. Image metadata generation.
+5. MySQL database integration.
+6. Dataset visualization.
+7. CNN model training.
+8. Model evaluation.
 
-- To process and prepare brain MRI image datasets for Deep Learning.
-- To implement a CNN model for brain tumor image classification.
-- To manage image metadata using a MySQL relational database.
-- To analyze dataset distribution based on tumor categories and training/testing partitions.
-- To evaluate model performance using accuracy, loss, precision, recall, F1-score, and confusion matrix.
+## Dataset Structure
 
-## 3. Technologies Used
+The original dataset should have this structure:
 
-| Technology | Purpose |
-|---|---|
-| Python | Main programming language |
-| TensorFlow / Keras | CNN model development and training |
-| MySQL | Dataset metadata storage and management |
-| XAMPP | Local MySQL database environment |
-| NumPy | Numerical data processing |
-| Pandas / CSV / JSON | Dataset metadata management |
-| Pillow (PIL) | MRI image processing |
-| Matplotlib | Data visualization |
-| Scikit-learn | Model evaluation |
+brain-tumor-project/
+|
+|-- train/
+|   |-- glioma/
+|   |-- meningioma/
+|   |-- notumor/
+|   |-- pituitary/
+|
+|-- test/
+|   |-- glioma/
+|   |-- meningioma/
+|   |-- notumor/
+|   |-- pituitary/
 
-## 4. Dataset Categories
+## Installation
 
-The dataset consists of four image categories:
+Install the required libraries:
 
-1. **Glioma** – MRI images labeled as glioma.
-2. **Meningioma** – MRI images labeled as meningioma.
-3. **No Tumor** – MRI images labeled as having no tumor.
-4. **Pituitary** – MRI images labeled as pituitary tumor.
+pip install -r requirements.txt
 
-The dataset is organized into two main partitions:
+## Execution Steps
 
-- `train` – Used for model training and validation.
-- `test` – Used for evaluating model performance.
+1. Dataset audit:
 
-Note: The original MRI dataset is not included in this repository because of its storage requirements. Users must prepare the dataset separately using the directory structure described in this documentation.
+python prepare_dataset.py
 
-## 5. System Workflow
+2. Generate metadata:
 
-The project consists of several processing stages:
+python generate_metadata.py
 
-### A. Dataset Preparation
+3. Image preprocessing:
 
-Preparing and organizing MRI images based on their respective categories and dataset partitions.
+python preprocessing.py
 
-### B. Metadata Generation
+4. Create MySQL database:
 
-The `generate_metadata.py` script extracts image information, including:
+python create_database.py
 
-- Image ID
-- Filename
-- Label
-- Dataset split
-- Image category
-- Image format
-- Image width and height
-- Color mode
-- Relative file path
-- File size
+5. Import metadata:
 
-The generated metadata is stored in CSV and JSON formats.
+python import_metadata.py
 
-### C. Image Preprocessing
+6. Check database connection:
 
-The `preprocessing.py` script performs image preprocessing by:
+python database_connection.py
 
-- Converting images into RGB format.
-- Resizing images to 224 × 224 pixels.
-- Saving processed images into the `preprocessed` directory.
+7. Dataset SQL analysis:
 
-### D. SQL Database Management
+python analysis_dataset.py
 
-MySQL is used to store and manage structured metadata about the MRI image dataset.
+8. Generate visualizations:
 
-The database configuration is:
+python visualisasi_dataset.py
 
-- Database name: `brain_tumor_db`
-- Table name: `images`
+9. Train CNN model:
 
-SQL database management supports structured dataset analysis, such as:
+python train_cnn.py
 
-- Counting the total number of images.
-- Counting images based on tumor categories.
-- Comparing training and testing data.
-- Analyzing image distribution by category and dataset partition.
+## Model Evaluation
 
-The metadata records must be imported into the `images` table before running SQL-based dataset analysis.
-
-### E. CNN Model Training
-
-The `train_cnn.py` script implements a Convolutional Neural Network model using TensorFlow and Keras.
-
-The model includes:
-
-- Image augmentation.
-- Image normalization.
-- Convolutional layers.
-- Max pooling layers.
-- Flatten layer.
-- Dense layer.
-- Dropout layer.
-- Softmax output layer.
-
-The model is trained using the training dataset, with a validation subset for monitoring the learning process.
-
-### F. Model Evaluation
-
-The trained model is evaluated using the testing dataset.
-
-Evaluation outputs include:
+The model is evaluated using:
 
 - Accuracy
-- Loss
 - Precision
 - Recall
 - F1-score
-- Classification Report
+- ROC-AUC
 - Confusion Matrix
-- Training and Validation Accuracy Graph
-- Training and Validation Loss Graph
 
-## 6. Project Structure
+## Output
 
-```text
-brain-tumor-project/
-│
-├── metadata/
-│   ├── metadata.csv
-│   └── metadata.json
-│
-├── hasil_model/
-│   ├── class_names.json
-│   ├── classification_report.txt
-│   ├── confusion_matrix.png
-│   └── grafik_training.png
-│
-├── visualisasi/
-│   └── semua_grafik.png
-│
-├── analysis_dataset.py
-├── create_database.py
-├── database_connection.py
-├── generate_metadata.py
-├── preprocessing.py
-├── train_cnn.py
-├── visualisasi_dataset.py
-└── README.md
-```
+The project generates:
 
-The original dataset and preprocessed images are stored locally and are not included in this repository.
+- Dataset audit report
+- Dataset metadata
+- Dataset visualizations
+- CNN trained model
+- Training history
+- Classification report
+- Confusion matrix
+- ROC curve
 
-## 7. Installation and Requirements
+## Limitations
 
-Install Python and the required libraries:
+The SHA-256 method detects exact duplicate files,
+but does not detect all visually similar images.
 
-```bash
-pip install tensorflow numpy matplotlib scikit-learn pillow mysql-connector-python
-```
+Patient-level separation should be considered
+when patient identity information is available.
 
-Install and configure XAMPP to run the local MySQL database server.
-
-## 8. How to Run the Project
-
-### Step 1 – Prepare the Dataset
-
-Prepare the dataset using this directory structure:
-
-```text
-brain-tumor-project/
-├── train/
-│   ├── glioma/
-│   ├── meningioma/
-│   ├── notumor/
-│   └── pituitary/
-│
-└── test/
-    ├── glioma/
-    ├── meningioma/
-    ├── notumor/
-    └── pituitary/
-```
-
-### Step 2 – Generate Dataset Metadata
-
-```bash
-python generate_metadata.py
-```
-
-### Step 3 – Preprocess Images
-
-```bash
-python preprocessing.py
-```
-
-### Step 4 – Create MySQL Database
-
-Start MySQL through XAMPP, then execute:
-
-```bash
-python create_database.py
-```
-
-Import the generated metadata records into the MySQL `images` table before performing SQL-based analysis.
-
-### Step 5 – Train the CNN Model
-
-```bash
-python train_cnn.py
-```
-
-### Step 6 – Analyze Dataset Using SQL
-
-After the metadata records have been imported:
-
-```bash
-python analysis_dataset.py
-```
-
-## 9. Expected Outputs
-
-The project generates several outputs:
-
-- Dataset metadata in CSV and JSON formats.
-- Preprocessed MRI images.
-- Trained CNN model.
-- Training and validation accuracy/loss graphs.
-- Classification report.
-- Confusion matrix.
-- SQL-based dataset analysis results.
-
-## 10. Project Limitations
-
-This project is developed for educational and research purposes. The classification model is an experimental system based on the available MRI dataset and has not been established as a clinically validated diagnostic tool.
-
-The classification results should not be used as a substitute for professional medical diagnosis.
-
-## 11. Repository
-
-GitHub Repository:
-
-https://github.com/KeisaAushafa/brain-tumor-project
-
----
-
-**Brain Tumor Classification Using CNN and SQL-Based Dataset Management**
+This project is an academic classification experiment
+and is not a clinically validated diagnostic system.

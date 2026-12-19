@@ -1,0 +1,8 @@
+
+tensorflow
+numpy
+matplotlib
+scikit-learn
+pandas
+Pillow
+mysql-connector-python

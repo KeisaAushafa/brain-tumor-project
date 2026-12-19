@@ -1,206 +1,172 @@
 
-import os
-import mysql.connector
 import pandas as pd
-import matplotlib.pyplot as plt
 
-# ==========================================
-# 1. KONFIGURASI
-# ==========================================
+from database_connection import connect_database
 
-BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-OUTPUT_DIR = os.path.join(BASE_DIR, "visualisasi")
+from config import VISUALIZATION_DIR
 
-os.makedirs(OUTPUT_DIR, exist_ok=True)
 
-# ==========================================
-# 2. KONEKSI DATABASE
-# ==========================================
+QUERIES = {
 
-def analyze_dataset():
+    "jumlah_label": """
+
+        SELECT
+            label,
+            COUNT(*) AS jumlah,
+
+            ROUND(
+                COUNT(*) * 100.0 /
+                (SELECT COUNT(*) FROM images),
+                2
+            ) AS persentase
+
+        FROM images
+
+        GROUP BY label
+
+        ORDER BY label
+
+    """,
+
+    "jumlah_split": """
+
+        SELECT
+            split_name AS split,
+            COUNT(*) AS jumlah,
+
+            ROUND(
+                COUNT(*) * 100.0 /
+                (SELECT COUNT(*) FROM images),
+                2
+            ) AS persentase
+
+        FROM images
+
+        GROUP BY split_name
+
+        ORDER BY FIELD(
+            split_name,
+            'train',
+            'val',
+            'test'
+        )
+
+    """,
+
+    "distribusi_detail": """
+
+        SELECT
+            label,
+            split_name AS split,
+            COUNT(*) AS jumlah
+
+        FROM images
+
+        GROUP BY label, split_name
+
+        ORDER BY label
+
+    """,
+
+    "statistik_gambar": """
+
+        SELECT
+
+            split_name AS split,
+
+            COUNT(*) AS jumlah_gambar,
+
+            ROUND(AVG(width), 2) AS rata_rata_lebar,
+
+            ROUND(AVG(height), 2) AS rata_rata_tinggi,
+
+            ROUND(
+                AVG(file_size_bytes) / 1024,
+                2
+            ) AS rata_rata_ukuran_kb,
+
+            MIN(width) AS lebar_min,
+
+            MAX(width) AS lebar_max,
+
+            MIN(height) AS tinggi_min,
+
+            MAX(height) AS tinggi_max
+
+        FROM images
+
+        GROUP BY split_name
+
+    """,
+
+    "kualitas_data": """
+
+        SELECT
+
+            COUNT(*) AS total_gambar,
+
+            SUM(
+                width IS NULL OR height IS NULL
+            ) AS dimensi_kosong,
+
+            SUM(
+                width <= 0 OR height <= 0
+            ) AS dimensi_tidak_valid,
+
+            COUNT(DISTINCT sha256) AS hash_unik
+
+        FROM images
+
+    """
+
+}
+
+
+def main():
+
+    VISUALIZATION_DIR.mkdir(
+        parents=True,
+        exist_ok=True
+    )
+
+    connection = None
 
     try:
-        connection = mysql.connector.connect(
-            host="localhost",
-            user="root",
-            password="",
-            database="brain_tumor_db"
+
+        connection = connect_database()
+
+        for name, query in QUERIES.items():
+
+            df = pd.read_sql(
+                query,
+                connection
+            )
+
+            print("\n", name.upper())
+
+            print(
+                df.to_string(index=False)
+            )
+
+            output_path = (
+                VISUALIZATION_DIR /
+                f"{name}.csv"
+            )
+
+            df.to_csv(
+                output_path,
+                index=False
+            )
+
+        print(
+            "\nAnalisis dataset berhasil."
         )
 
-        print("\n====================================")
-        print("ANALISIS DATASET BRAIN TUMOR")
-        print("====================================")
+    finally:
 
-        # ==========================================
-        # 3. TOTAL GAMBAR
-        # ==========================================
-
-        query_total = """
-            SELECT COUNT(*) AS total
-            FROM images
-        """
-
-        df_total = pd.read_sql(query_total, connection)
-        total = df_total["total"][0]
-
-        print("\nTotal seluruh gambar:", total)
-
-        # ==========================================
-        # 4. DISTRIBUSI LABEL
-        # ==========================================
-
-        query_label = """
-            SELECT label, COUNT(*) AS jumlah
-            FROM images
-            GROUP BY label
-            ORDER BY label
-        """
-
-        df_label = pd.read_sql(query_label, connection)
-
-        print("\nJumlah gambar berdasarkan jenis tumor:")
-        print(df_label.to_string(index=False))
-
-        df_label.to_csv(
-            os.path.join(OUTPUT_DIR, "jumlah_label.csv"),
-            index=False
-        )
-
-        # Grafik distribusi label
-        plt.figure(figsize=(9, 6))
-
-        plt.bar(
-            df_label["label"],
-            df_label["jumlah"]
-        )
-
-        plt.title("Distribusi Label Dataset Brain Tumor")
-        plt.xlabel("Jenis Kategori")
-        plt.ylabel("Jumlah Gambar")
-        plt.grid(axis="y", alpha=0.3)
-
-        for i, value in enumerate(df_label["jumlah"]):
-            plt.text(i, value + 15, str(value), ha="center")
-
-        plt.tight_layout()
-        plt.savefig(
-            os.path.join(OUTPUT_DIR, "distribusi_label.png"),
-            dpi=300
-        )
-        plt.close()
-
-        # ==========================================
-        # 5. DISTRIBUSI SPLIT
-        # ==========================================
-
-        query_split = """
-            SELECT split, COUNT(*) AS jumlah
-            FROM images
-            GROUP BY split
-            ORDER BY split
-        """
-
-        df_split = pd.read_sql(query_split, connection)
-
-        print("\nJumlah gambar berdasarkan split:")
-        print(df_split.to_string(index=False))
-
-        df_split.to_csv(
-            os.path.join(OUTPUT_DIR, "jumlah_split.csv"),
-            index=False
-        )
-
-        plt.figure(figsize=(8, 6))
-
-        plt.bar(
-            df_split["split"],
-            df_split["jumlah"]
-        )
-
-        plt.title("Distribusi Pembagian Dataset")
-        plt.xlabel("Pembagian Dataset")
-        plt.ylabel("Jumlah Gambar")
-        plt.grid(axis="y", alpha=0.3)
-
-        for i, value in enumerate(df_split["jumlah"]):
-            plt.text(i, value + 20, str(value), ha="center")
-
-        plt.tight_layout()
-        plt.savefig(
-            os.path.join(OUTPUT_DIR, "distribusi_split.png"),
-            dpi=300
-        )
-        plt.close()
-
-        # ==========================================
-        # 6. DISTRIBUSI TRAIN DAN TEST BERDASARKAN LABEL
-        # ==========================================
-
-        query_detail = """
-            SELECT split, label, COUNT(*) AS jumlah
-            FROM images
-            GROUP BY split, label
-            ORDER BY split, label
-        """
-
-        df_detail = pd.read_sql(query_detail, connection)
-
-        print("\nDistribusi kategori train dan test:")
-        print(df_detail.to_string(index=False))
-
-        df_detail.to_csv(
-            os.path.join(OUTPUT_DIR, "distribusi_detail.csv"),
-            index=False
-        )
-
-        pivot_data = df_detail.pivot(
-            index="label",
-            columns="split",
-            values="jumlah"
-        ).fillna(0)
-
-        pivot_data.plot(
-            kind="bar",
-            figsize=(10, 6)
-        )
-
-        plt.title("Distribusi Label pada Train dan Test")
-        plt.xlabel("Jenis Kategori")
-        plt.ylabel("Jumlah Gambar")
-        plt.xticks(rotation=0)
-        plt.legend(title="Dataset")
-        plt.grid(axis="y", alpha=0.3)
-
-        plt.tight_layout()
-        plt.savefig(
-            os.path.join(
-                OUTPUT_DIR,
-                "distribusi_train_test_label.png"
-            ),
-            dpi=300
-        )
-        plt.close()
-
-        # ==========================================
-        # 7. HASIL
-        # ==========================================
-
-        print("\n====================================")
-        print("ANALISIS DATASET SELESAI")
-        print("====================================")
-
-        print("Total dataset:", total)
-        print("Lokasi hasil:", OUTPUT_DIR)
-
-        print("\nFile berhasil dibuat:")
-        for filename in os.listdir(OUTPUT_DIR):
-            print("-", filename)
-
-        connection.close()
-
-    except Exception as error:
-        print("\nTerjadi kesalahan:", error)
+        if connection and connection.is_connected():
+            connection.close()
 
 
 if __name__ == "__main__":
-    analyze_dataset()
+    main()

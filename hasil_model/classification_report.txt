@@ -1,12 +1,10 @@
-CLASSIFICATION REPORT BRAIN TUMOR CNN
+CLASSIFICATION REPORT BRAIN TUMOR CLASSIFIER
 ==================================================
+Accuracy: 0.6406
+
               precision    recall  f1-score   support
 
-      glioma       0.92      0.94      0.93       324
-  meningioma       0.92      0.89      0.91       355
-     notumor       0.97      0.98      0.97       400
-   pituitary       0.98      0.99      0.98       351
-
-    accuracy                           0.95      1430
-   macro avg       0.95      0.95      0.95      1430
-weighted avg       0.95      0.95      0.95      1430
+      glioma  0.5193  0.7870  0.6258  324
+  meningioma  0.5394  0.3662  0.4362  355
+     notumor  0.8257  0.6275  0.7131  400
+   pituitary  0.7107  0.7977  0.7517  351

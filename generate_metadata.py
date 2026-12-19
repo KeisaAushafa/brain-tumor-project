@@ -1,100 +1,146 @@
+
 import csv
+import hashlib
 import json
-from pathlib import Path
+
 from PIL import Image
 
-# Lokasi utama proyek
-BASE_DIR = Path(__file__).parent
+from config import (
+    CLEAN_DIR,
+    METADATA_DIR,
+    IMAGE_EXTENSIONS
+)
 
-# Dataset berada langsung di folder proyek
-DATASET_DIR = BASE_DIR
 
-# Folder untuk menyimpan hasil metadata
-OUTPUT_DIR = BASE_DIR / "metadata"
-OUTPUT_DIR.mkdir(exist_ok=True)
+def sha256_file(path):
+    digest = hashlib.sha256()
 
-metadata = []
+    with open(path, "rb") as file:
+        for chunk in iter(lambda: file.read(1024 * 1024), b""):
+            digest.update(chunk)
 
-print("Mulai membaca dataset gambar MRI...\n")
+    return digest.hexdigest()
 
-# Membaca folder train dan test
-for split in ["train", "test"]:
 
-    split_dir = DATASET_DIR / split
+def main():
 
-    # Membaca setiap kategori
-    for class_dir in sorted(split_dir.iterdir()):
+    if not CLEAN_DIR.exists():
+        raise FileNotFoundError(
+            "Dataset bersih belum tersedia. "
+            "Jalankan prepare_dataset.py terlebih dahulu."
+        )
 
-        if not class_dir.is_dir():
+    METADATA_DIR.mkdir(
+        parents=True,
+        exist_ok=True
+    )
+
+    rows = []
+
+    for split_dir in sorted(CLEAN_DIR.iterdir()):
+
+        if not split_dir.is_dir():
             continue
 
-        label = class_dir.name
+        split = split_dir.name
 
-        print(f"Membaca kategori: {split}/{label}")
+        for class_dir in sorted(split_dir.iterdir()):
 
-        # Membaca setiap gambar
-        for image_path in sorted(class_dir.iterdir()):
-
-            if image_path.suffix.lower() not in [
-                ".jpg", ".jpeg", ".png"
-            ]:
+            if not class_dir.is_dir():
                 continue
 
-            try:
-                with Image.open(image_path) as img:
-                    width, height = img.size
-                    color_mode = img.mode
+            label = class_dir.name
 
-                data = {
-                    "image_id": f"IMG{len(metadata)+1:05d}",
-                    "filename": image_path.name,
-                    "label": label,
-                    "split": split,
-                    "category": "Brain Tumor MRI",
-                    "format": image_path.suffix.lower(),
-                    "width": width,
-                    "height": height,
-                    "color_mode": color_mode,
-                    "relative_path": str(
-                        image_path.relative_to(BASE_DIR)
-                    ).replace("\\", "/"),
-                    "file_size_bytes": image_path.stat().st_size
-                }
+            for image_path in sorted(class_dir.rglob("*")):
 
-                metadata.append(data)
+                if (
+                    not image_path.is_file()
+                    or image_path.suffix.lower() not in IMAGE_EXTENSIONS
+                ):
+                    continue
 
-            except Exception as error:
-                print(f"Gagal membaca {image_path.name}: {error}")
+                try:
 
-# Simpan metadata dalam format CSV
-csv_file = OUTPUT_DIR / "metadata.csv"
+                    with Image.open(image_path) as image:
 
-if metadata:
-    with open(csv_file, "w", newline="", encoding="utf-8") as file:
+                        width, height = image.size
+                        color_mode = image.mode
+                        image_format = (
+                            image.format
+                            or image_path.suffix.lstrip(".").upper()
+                        )
+
+                    rows.append({
+
+                        "image_id": f"IMG{len(rows) + 1:06d}",
+
+                        "filename": image_path.name,
+
+                        "label": label,
+
+                        "split": split,
+
+                        "category": "Brain Tumor MRI",
+
+                        "format": image_format.lower(),
+
+                        "width": width,
+
+                        "height": height,
+
+                        "color_mode": color_mode,
+
+                        "relative_path": (
+                            image_path
+                            .relative_to(CLEAN_DIR.parent)
+                            .as_posix()
+                        ),
+
+                        "file_size_bytes": image_path.stat().st_size,
+
+                        "sha256": sha256_file(image_path)
+
+                    })
+
+                except Exception as error:
+
+                    print(
+                        f"Gagal membaca {image_path}: {error}"
+                    )
+
+    if not rows:
+        raise RuntimeError("Metadata tidak ditemukan.")
+
+    csv_path = METADATA_DIR / "metadata.csv"
+
+    with csv_path.open(
+        "w", newline="", encoding="utf-8"
+    ) as file:
+
         writer = csv.DictWriter(
             file,
-            fieldnames=metadata[0].keys()
+            fieldnames=rows[0].keys()
         )
+
         writer.writeheader()
-        writer.writerows(metadata)
+        writer.writerows(rows)
 
-# Simpan metadata dalam format JSON
-json_file = OUTPUT_DIR / "metadata.json"
+    json_path = METADATA_DIR / "metadata.json"
 
-with open(json_file, "w", encoding="utf-8") as file:
-    json.dump(metadata, file, indent=4, ensure_ascii=False)
+    json_path.write_text(
+        json.dumps(
+            rows,
+            indent=2,
+            ensure_ascii=False
+        ),
+        encoding="utf-8"
+    )
 
-# Menampilkan ringkasan
-print("\n================================")
-print("PEMBUATAN METADATA SELESAI")
-print("================================")
+    print("Metadata berhasil dibuat.")
+    print("Jumlah gambar:", len(rows))
+    print("CSV:", csv_path)
+    print("JSON:", json_path)
 
-print(f"Total gambar berhasil dibaca: {len(metadata)}")
 
-for label in sorted(set(item["label"] for item in metadata)):
-    total = sum(1 for item in metadata if item["label"] == label)
-    print(f"{label}: {total} gambar")
-
-print("\nHasil metadata:")
-print(csv_file)
-print(json_file)
+if __name__ == "__main__":
+    main()

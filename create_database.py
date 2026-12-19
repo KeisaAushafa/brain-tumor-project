@@ -1,72 +1,123 @@
 
 import mysql.connector
+
 from mysql.connector import Error
 
+from config import (
+    MYSQL_CONFIG,
+    DATABASE_NAME
+)
 
-def create_database():
+
+def main():
+
     connection = None
     cursor = None
 
     try:
-        # Koneksi ke MySQL XAMPP
-        connection = mysql.connector.connect(
-            host="localhost",
-            user="root",
-            password=""
-        )
 
-        if connection.is_connected():
-            print("Berhasil terhubung ke MySQL!")
+        connection = mysql.connector.connect(
+            **MYSQL_CONFIG
+        )
 
         cursor = connection.cursor()
 
-        # Membuat database
-        cursor.execute("""
-            CREATE DATABASE IF NOT EXISTS brain_tumor_db
+        cursor.execute(
+            f"""
+            CREATE DATABASE IF NOT EXISTS
+            `{DATABASE_NAME}`
             CHARACTER SET utf8mb4
-            COLLATE utf8mb4_general_ci
-        """)
+            COLLATE utf8mb4_unicode_ci
+            """
+        )
 
-        print("Database brain_tumor_db berhasil dibuat!")
+        print("Database berhasil dibuat.")
 
-        # Menggunakan database
-        cursor.execute("USE brain_tumor_db")
+    except Error as error:
 
-        # Membuat tabel images
-        cursor.execute("""
-            CREATE TABLE IF NOT EXISTS images (
-                image_id VARCHAR(20) PRIMARY KEY,
-                filename VARCHAR(255),
-                label VARCHAR(50),
-                split VARCHAR(20),
-                category VARCHAR(100),
-                format VARCHAR(20),
-                width INT,
-                height INT,
-                color_mode VARCHAR(20),
-                relative_path VARCHAR(500),
-                file_size_bytes BIGINT
-            )
-        """)
-
-        print("Tabel images berhasil dibuat!")
-        print("================================")
-        print("PEMBUATAN DATABASE SELESAI")
-        print("Database : brain_tumor_db")
-        print("Tabel    : images")
-        print("================================")
-
-    except Error as e:
-        print("Terjadi kesalahan MySQL:", e)
+        print("Error database:", error)
+        raise
 
     finally:
-        if cursor is not None:
+
+        if cursor:
             cursor.close()
 
-        if connection is not None and connection.is_connected():
+        if connection and connection.is_connected():
             connection.close()
-            print("Koneksi MySQL ditutup.")
+
+    config = dict(MYSQL_CONFIG)
+    config["database"] = DATABASE_NAME
+
+    connection = None
+    cursor = None
+
+    try:
+
+        connection = mysql.connector.connect(
+            **config
+        )
+
+        cursor = connection.cursor()
+
+        cursor.execute("""
+
+            CREATE TABLE IF NOT EXISTS images (
+
+                image_id VARCHAR(20) PRIMARY KEY,
+
+                filename VARCHAR(255) NOT NULL,
+
+                label VARCHAR(50) NOT NULL,
+
+                split_name VARCHAR(20) NOT NULL,
+
+                category VARCHAR(100),
+
+                image_format VARCHAR(20),
+
+                width INT,
+
+                height INT,
+
+                color_mode VARCHAR(20),
+
+                relative_path VARCHAR(500) NOT NULL,
+
+                file_size_bytes BIGINT,
+
+                sha256 CHAR(64) NOT NULL UNIQUE,
+
+                created_at TIMESTAMP
+                DEFAULT CURRENT_TIMESTAMP,
+
+                INDEX idx_label (label),
+
+                INDEX idx_split (split_name),
+
+                INDEX idx_label_split (label, split_name)
+
+            ) ENGINE=InnoDB
+
+        """)
+
+        connection.commit()
+
+        print("Tabel images berhasil dibuat.")
+
+    except Error as error:
+
+        print("Error tabel:", error)
+        raise
+
+    finally:
+
+        if cursor:
+            cursor.close()
+
+        if connection and connection.is_connected():
+            connection.close()
 
 
 if __name__ == "__main__":
-    create_database()
+    main()

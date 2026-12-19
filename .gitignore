@@ -1,20 +1,16 @@
 
-# Dataset gambar
-/train/
-/test/
-/preprocessed/
-
-# Model hasil training
-*.keras
-*.h5
-
-# Python cache
 __pycache__/
-*.pyc
-
-# Virtual environment
-venv/
+*.py[cod]
 .venv/
-
-# Environment
+venv/
 .env
+
+dataset_clean/
+preprocessed/
+train/
+test/
+
+hasil_model/*.keras
+hasil_model/*.h5
+
+*.log

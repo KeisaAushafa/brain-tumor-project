@@ -1,421 +1,629 @@
 
-import os
 import json
+import os
+import random
+
 import numpy as np
-import matplotlib.pyplot as plt
 import tensorflow as tf
 
+import matplotlib
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
+
 from sklearn.metrics import (
+    accuracy_score,
     classification_report,
     confusion_matrix,
-    ConfusionMatrixDisplay
+    ConfusionMatrixDisplay,
+    precision_recall_fscore_support,
+    roc_auc_score,
+    roc_curve,
+    auc
 )
 
-# ==========================================
-# 1. KONFIGURASI
-# ==========================================
+from sklearn.preprocessing import label_binarize
 
-BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+from config import (
+    PREPROCESSED_DIR,
+    MODEL_DIR,
+    IMAGE_SIZE,
+    BATCH_SIZE,
+    EPOCHS,
+    RANDOM_SEED
+)
 
-TRAIN_DIR = os.path.join(BASE_DIR, "preprocessed", "train")
-TEST_DIR = os.path.join(BASE_DIR, "preprocessed", "test")
 
-OUTPUT_DIR = os.path.join(BASE_DIR, "hasil_model")
-os.makedirs(OUTPUT_DIR, exist_ok=True)
+def set_reproducibility():
 
-IMAGE_SIZE = (224, 224)
-BATCH_SIZE = 16
-EPOCHS = 20
-SEED = 123
+    os.environ["PYTHONHASHSEED"] = str(RANDOM_SEED)
 
-print("=" * 45)
-print("TRAINING MODEL CNN BRAIN TUMOR")
-print("=" * 45)
+    random.seed(RANDOM_SEED)
 
-# ==========================================
-# 2. MEMERIKSA FOLDER DATASET
-# ==========================================
+    np.random.seed(RANDOM_SEED)
 
-if not os.path.isdir(TRAIN_DIR):
-    raise FileNotFoundError(
-        f"Folder train tidak ditemukan: {TRAIN_DIR}"
+    tf.keras.utils.set_random_seed(RANDOM_SEED)
+
+
+def load_split(split_name, shuffle):
+
+    folder = PREPROCESSED_DIR / split_name
+
+    if not folder.exists():
+        raise FileNotFoundError(
+            f"Folder {folder} tidak ditemukan."
+        )
+
+    dataset = tf.keras.utils.image_dataset_from_directory(
+        folder,
+        image_size=IMAGE_SIZE,
+        batch_size=BATCH_SIZE,
+        label_mode="int",
+        shuffle=shuffle,
+        seed=RANDOM_SEED if shuffle else None
     )
 
-if not os.path.isdir(TEST_DIR):
-    raise FileNotFoundError(
-        f"Folder test tidak ditemukan: {TEST_DIR}"
+    return dataset
+
+
+def build_model(number_of_classes):
+
+    augmentation = tf.keras.Sequential([
+
+        tf.keras.layers.RandomFlip(
+            "horizontal"
+        ),
+
+        tf.keras.layers.RandomRotation(
+            0.04
+        ),
+
+        tf.keras.layers.RandomZoom(
+            0.08
+        )
+
+    ], name="data_augmentation")
+
+    inputs = tf.keras.Input(
+        shape=(
+            IMAGE_SIZE[0],
+            IMAGE_SIZE[1],
+            3
+        )
     )
 
-# ==========================================
-# 3. MEMUAT DATA TRAIN DAN VALIDASI
-# ==========================================
+    x = augmentation(inputs)
 
-print("\nMemuat dataset training dan validasi...")
+    x = tf.keras.layers.Rescaling(
+        1.0 / 255
+    )(x)
 
-train_ds = tf.keras.utils.image_dataset_from_directory(
-    TRAIN_DIR,
-    validation_split=0.2,
-    subset="training",
-    seed=SEED,
-    image_size=IMAGE_SIZE,
-    batch_size=BATCH_SIZE,
-    label_mode="int"
-)
+    # Convolution Block 1
 
-val_ds = tf.keras.utils.image_dataset_from_directory(
-    TRAIN_DIR,
-    validation_split=0.2,
-    subset="validation",
-    seed=SEED,
-    image_size=IMAGE_SIZE,
-    batch_size=BATCH_SIZE,
-    label_mode="int"
-)
+    for filters in (32, 64, 128):
 
-# ==========================================
-# 4. MEMUAT DATA TEST
-# ==========================================
+        x = tf.keras.layers.Conv2D(
+            filters,
+            3,
+            padding="same",
+            use_bias=False
+        )(x)
 
-print("\nMemuat dataset testing...")
+        x = tf.keras.layers.BatchNormalization()(x)
 
-test_ds = tf.keras.utils.image_dataset_from_directory(
-    TEST_DIR,
-    image_size=IMAGE_SIZE,
-    batch_size=BATCH_SIZE,
-    shuffle=False,
-    label_mode="int"
-)
+        x = tf.keras.layers.Activation(
+            "relu"
+        )(x)
 
-class_names = train_ds.class_names
-num_classes = len(class_names)
+        x = tf.keras.layers.MaxPooling2D()(x)
 
-if test_ds.class_names != class_names:
-    raise ValueError(
-        "Urutan kelas train dan test tidak sama!"
+    # Convolution Block 2
+
+    x = tf.keras.layers.Conv2D(
+        256,
+        3,
+        padding="same",
+        use_bias=False
+    )(x)
+
+    x = tf.keras.layers.BatchNormalization()(x)
+
+    x = tf.keras.layers.Activation(
+        "relu"
+    )(x)
+
+    x = tf.keras.layers.GlobalAveragePooling2D()(x)
+
+    x = tf.keras.layers.Dense(
+        128,
+        activation="relu"
+    )(x)
+
+    x = tf.keras.layers.Dropout(
+        0.45
+    )(x)
+
+    outputs = tf.keras.layers.Dense(
+        number_of_classes,
+        activation="softmax"
+    )(x)
+
+    model = tf.keras.Model(
+        inputs,
+        outputs,
+        name="brain_tumor_cnn"
     )
 
-print("\nKategori tumor:", class_names)
-print("Jumlah kelas:", num_classes)
+    model.compile(
 
-# Menyimpan nama kelas
-with open(
-    os.path.join(OUTPUT_DIR, "class_names.json"),
-    "w"
-) as file:
-    json.dump(class_names, file)
+        optimizer=tf.keras.optimizers.Adam(
+            learning_rate=0.001
+        ),
 
-# ==========================================
-# 5. OPTIMASI DATASET
-# ==========================================
+        loss="sparse_categorical_crossentropy",
 
-AUTOTUNE = tf.data.AUTOTUNE
+        metrics=["accuracy"]
 
-train_ds = train_ds.prefetch(AUTOTUNE)
-val_ds = val_ds.prefetch(AUTOTUNE)
-test_ds = test_ds.prefetch(AUTOTUNE)
-
-# ==========================================
-# 6. MEMBANGUN ARSITEKTUR CNN
-# ==========================================
-
-data_augmentation = tf.keras.Sequential([
-    tf.keras.layers.RandomFlip("horizontal"),
-    tf.keras.layers.RandomRotation(0.05)
-])
-
-model = tf.keras.Sequential([
-
-    tf.keras.layers.Input(shape=(224, 224, 3)),
-
-    data_augmentation,
-
-    tf.keras.layers.Rescaling(1.0 / 255),
-
-    # CONVOLUTION BLOCK 1
-    tf.keras.layers.Conv2D(
-        32, (3, 3), activation="relu"
-    ),
-    tf.keras.layers.MaxPooling2D((2, 2)),
-
-    # CONVOLUTION BLOCK 2
-    tf.keras.layers.Conv2D(
-        64, (3, 3), activation="relu"
-    ),
-    tf.keras.layers.MaxPooling2D((2, 2)),
-
-    # CONVOLUTION BLOCK 3
-    tf.keras.layers.Conv2D(
-        128, (3, 3), activation="relu"
-    ),
-    tf.keras.layers.MaxPooling2D((2, 2)),
-
-    # CLASSIFICATION
-    tf.keras.layers.Flatten(),
-
-    tf.keras.layers.Dense(
-        128, activation="relu"
-    ),
-
-    tf.keras.layers.Dropout(0.5),
-
-    tf.keras.layers.Dense(
-        num_classes, activation="softmax"
-    )
-])
-
-model.compile(
-    optimizer="adam",
-    loss="sparse_categorical_crossentropy",
-    metrics=["accuracy"]
-)
-
-print("\nArsitektur model CNN:")
-model.summary()
-
-# ==========================================
-# 7. CALLBACK TRAINING
-# ==========================================
-
-callbacks = [
-
-    tf.keras.callbacks.EarlyStopping(
-        monitor="val_loss",
-        patience=5,
-        restore_best_weights=True
-    ),
-
-    tf.keras.callbacks.ReduceLROnPlateau(
-        monitor="val_loss",
-        factor=0.5,
-        patience=2,
-        min_lr=0.00001
-    )
-]
-
-# ==========================================
-# 8. PROSES TRAINING
-# ==========================================
-
-print("\nMemulai proses training CNN...")
-
-history = model.fit(
-    train_ds,
-    validation_data=val_ds,
-    epochs=EPOCHS,
-    callbacks=callbacks
-)
-
-# ==========================================
-# 9. MENYIMPAN MODEL
-# ==========================================
-
-model_path = os.path.join(
-    OUTPUT_DIR,
-    "brain_tumor_cnn.keras"
-)
-
-model.save(model_path)
-
-print("\nModel berhasil disimpan:", model_path)
-
-# ==========================================
-# 10. EVALUASI DATA TEST
-# ==========================================
-
-print("\nMelakukan evaluasi data test...")
-
-test_loss, test_accuracy = model.evaluate(
-    test_ds,
-    verbose=1
-)
-
-print("\nHASIL EVALUASI")
-print("=" * 45)
-
-print(f"Test Loss     : {test_loss:.4f}")
-print(f"Test Accuracy : {test_accuracy * 100:.2f}%")
-
-# ==========================================
-# 11. GRAFIK ACCURACY DAN LOSS
-# ==========================================
-
-print("\nMembuat grafik training...")
-
-fig, axes = plt.subplots(1, 2, figsize=(12, 5))
-
-# Grafik accuracy
-axes[0].plot(
-    history.history["accuracy"],
-    label="Training Accuracy"
-)
-
-axes[0].plot(
-    history.history["val_accuracy"],
-    label="Validation Accuracy"
-)
-
-axes[0].set_title("Grafik Accuracy")
-axes[0].set_xlabel("Epoch")
-axes[0].set_ylabel("Accuracy")
-axes[0].legend()
-axes[0].grid(True)
-
-# Grafik loss
-axes[1].plot(
-    history.history["loss"],
-    label="Training Loss"
-)
-
-axes[1].plot(
-    history.history["val_loss"],
-    label="Validation Loss"
-)
-
-axes[1].set_title("Grafik Loss")
-axes[1].set_xlabel("Epoch")
-axes[1].set_ylabel("Loss")
-axes[1].legend()
-axes[1].grid(True)
-
-plt.tight_layout()
-
-plt.savefig(
-    os.path.join(OUTPUT_DIR, "grafik_training.png"),
-    dpi=300,
-    bbox_inches="tight"
-)
-
-plt.close(fig)
-
-print("Grafik training berhasil disimpan.")
-
-# ==========================================
-# 12. PREDIKSI DATA TEST
-# ==========================================
-
-print("\nMelakukan prediksi seluruh data test...")
-
-y_true = np.concatenate([
-    labels.numpy()
-    for _, labels in test_ds
-])
-
-prediksi = model.predict(
-    test_ds,
-    verbose=1
-)
-
-y_pred = np.argmax(prediksi, axis=1)
-
-# Memastikan jumlah prediksi sesuai data
-if len(y_true) != len(y_pred):
-    raise ValueError(
-        "Jumlah label asli dan prediksi tidak sama!"
     )
 
-# ==========================================
-# 13. CLASSIFICATION REPORT
-# ==========================================
+    return model
 
-print("\nCLASSIFICATION REPORT")
-print("=" * 60)
 
-report = classification_report(
-    y_true,
-    y_pred,
-    labels=range(num_classes),
-    target_names=class_names,
-    zero_division=0
-)
+def main():
 
-print(report)
+    set_reproducibility()
 
-# Menyimpan classification report
-report_path = os.path.join(
-    OUTPUT_DIR,
-    "classification_report.txt"
-)
+    MODEL_DIR.mkdir(
+        parents=True,
+        exist_ok=True
+    )
 
-with open(report_path, "w") as file:
-    file.write("CLASSIFICATION REPORT BRAIN TUMOR CNN\n")
-    file.write("=" * 50 + "\n")
-    file.write(report)
+    # Memuat dataset
 
-print("Classification report berhasil disimpan.")
+    train_ds = load_split(
+        "train",
+        shuffle=True
+    )
 
-# ==========================================
-# 14. CONFUSION MATRIX
-# ==========================================
+    val_ds = load_split(
+        "val",
+        shuffle=False
+    )
 
-print("\nMembuat confusion matrix...")
+    test_ds = load_split(
+        "test",
+        shuffle=False
+    )
 
-cm = confusion_matrix(
-    y_true,
-    y_pred,
-    labels=range(num_classes)
-)
+    class_names = train_ds.class_names
 
-fig, ax = plt.subplots(figsize=(9, 7))
+    if (
+        val_ds.class_names != class_names
+        or test_ds.class_names != class_names
+    ):
+        raise ValueError(
+            "Urutan kelas pada dataset tidak sama."
+        )
 
-disp = ConfusionMatrixDisplay(
-    confusion_matrix=cm,
-    display_labels=class_names
-)
+    # Simpan nama kelas
 
-disp.plot(
-    cmap="Blues",
-    ax=ax,
-    xticks_rotation=45,
-    values_format="d",
-    colorbar=True
-)
+    with open(
+        MODEL_DIR / "class_names.json",
+        "w",
+        encoding="utf-8"
+    ) as file:
 
-plt.title(
-    "Confusion Matrix Brain Tumor CNN",
-    fontsize=14,
-    pad=15
-)
+        json.dump(
+            class_names,
+            file,
+            indent=2
+        )
 
-plt.xlabel("Predicted Label")
-plt.ylabel("True Label")
+    autotune = tf.data.AUTOTUNE
 
-plt.tight_layout()
+    train_ds = train_ds.prefetch(autotune)
+    val_ds = val_ds.prefetch(autotune)
+    test_ds = test_ds.prefetch(autotune)
 
-# Menyimpan confusion matrix
-cm_path = os.path.join(
-    OUTPUT_DIR,
-    "confusion_matrix.png"
-)
+    # Membangun model
 
-plt.savefig(
-    cm_path,
-    dpi=300,
-    bbox_inches="tight"
-)
+    model = build_model(
+        len(class_names)
+    )
 
-plt.close(fig)
+    with open(
+        MODEL_DIR / "model_summary.txt",
+        "w",
+        encoding="utf-8"
+    ) as file:
 
-print("Confusion matrix berhasil disimpan:", cm_path)
+        model.summary(
+            print_fn=lambda line:
+            file.write(line + "\n")
+        )
 
-# ==========================================
-# 15. RINGKASAN AKHIR
-# ==========================================
+    # Callback
 
-print("\n" + "=" * 50)
-print("PROSES TRAINING DAN EVALUASI SELESAI")
-print("=" * 50)
+    callbacks = [
 
-print(f"Total gambar test : {len(y_true)}")
-print(f"Test Accuracy    : {test_accuracy * 100:.2f}%")
-print(f"Test Loss        : {test_loss:.4f}")
+        tf.keras.callbacks.EarlyStopping(
+            monitor="val_loss",
+            patience=6,
+            restore_best_weights=True
+        ),
 
-print("\nFILE HASIL:")
-print("- brain_tumor_cnn.keras")
-print("- class_names.json")
-print("- grafik_training.png")
-print("- classification_report.txt")
-print("- confusion_matrix.png")
+        tf.keras.callbacks.ReduceLROnPlateau(
+            monitor="val_loss",
+            factor=0.5,
+            patience=2,
+            min_lr=0.000001
+        ),
 
-print("\nLokasi hasil:", OUTPUT_DIR)
+        tf.keras.callbacks.CSVLogger(
+            str(
+                MODEL_DIR / "training_log.csv"
+            )
+        )
 
-print("=" * 50)
+    ]
+
+    # Training
+
+    print("Memulai training CNN...")
+
+    history = model.fit(
+
+        train_ds,
+
+        validation_data=val_ds,
+
+        epochs=EPOCHS,
+
+        callbacks=callbacks,
+
+        verbose=1
+
+    )
+
+    # Menyimpan model
+
+    model_path = (
+        MODEL_DIR /
+        "brain_tumor_cnn.keras"
+    )
+
+    model.save(model_path)
+
+    # Grafik training dan validation
+
+    fig, axes = plt.subplots(
+        1,
+        2,
+        figsize=(12, 5)
+    )
+
+    axes[0].plot(
+        history.history["accuracy"],
+        label="Training"
+    )
+
+    axes[0].plot(
+        history.history["val_accuracy"],
+        label="Validation"
+    )
+
+    axes[0].set_title(
+        "Training and Validation Accuracy"
+    )
+
+    axes[0].set_xlabel("Epoch")
+    axes[0].set_ylabel("Accuracy")
+
+    axes[0].legend()
+    axes[0].grid(alpha=0.25)
+
+    axes[1].plot(
+        history.history["loss"],
+        label="Training"
+    )
+
+    axes[1].plot(
+        history.history["val_loss"],
+        label="Validation"
+    )
+
+    axes[1].set_title(
+        "Training and Validation Loss"
+    )
+
+    axes[1].set_xlabel("Epoch")
+    axes[1].set_ylabel("Loss")
+
+    axes[1].legend()
+    axes[1].grid(alpha=0.25)
+
+    fig.tight_layout()
+
+    fig.savefig(
+        MODEL_DIR / "grafik_training.png",
+        dpi=300,
+        bbox_inches="tight"
+    )
+
+    plt.close(fig)
+
+    for metric, title, filename in (
+        ("accuracy", "Training and Validation Accuracy", "grafik_training_accuracy.png"),
+        ("loss", "Training and Validation Loss", "grafik_training_loss.png")
+    ):
+        fig, axis = plt.subplots(figsize=(7, 4.5))
+        axis.plot(history.history[metric], label="Training")
+        axis.plot(history.history[f"val_{metric}"], label="Validation")
+        axis.set_title(title)
+        axis.set_xlabel("Epoch")
+        axis.set_ylabel(metric.capitalize())
+        axis.legend()
+        axis.grid(alpha=0.25)
+        fig.tight_layout()
+        fig.savefig(
+            MODEL_DIR / filename,
+            dpi=300,
+            bbox_inches="tight"
+        )
+        plt.close(fig)
+
+    # Evaluasi data test
+
+    print("Melakukan evaluasi data test...")
+
+    test_loss, test_accuracy = model.evaluate(
+        test_ds,
+        verbose=1
+    )
+
+    y_true = np.concatenate([
+        labels.numpy()
+        for _, labels in test_ds
+    ])
+
+    probabilities = model.predict(
+        test_ds,
+        verbose=1
+    )
+
+    y_pred = np.argmax(
+        probabilities,
+        axis=1
+    )
+
+    # Classification report
+
+    report = classification_report(
+
+        y_true,
+
+        y_pred,
+
+        labels=np.arange(len(class_names)),
+
+        target_names=class_names,
+
+        digits=4,
+
+        zero_division=0
+
+    )
+
+    with open(
+        MODEL_DIR / "classification_report.txt",
+        "w",
+        encoding="utf-8"
+    ) as file:
+
+        file.write(report)
+
+    # Confusion matrix
+
+    cm = confusion_matrix(
+        y_true,
+        y_pred,
+        labels=np.arange(len(class_names))
+    )
+
+    fig, ax = plt.subplots(
+        figsize=(8, 7)
+    )
+
+    ConfusionMatrixDisplay(
+        confusion_matrix=cm,
+        display_labels=class_names
+    ).plot(
+        ax=ax,
+        cmap="Blues",
+        values_format="d",
+        xticks_rotation=35
+    )
+
+    ax.set_title(
+        "Confusion Matrix - Brain Tumor CNN"
+    )
+
+    fig.tight_layout()
+
+    fig.savefig(
+        MODEL_DIR / "confusion_matrix.png",
+        dpi=300,
+        bbox_inches="tight"
+    )
+
+    plt.close(fig)
+
+    # Normalized confusion matrix
+
+    cm_normalized = confusion_matrix(
+        y_true,
+        y_pred,
+        labels=np.arange(len(class_names)),
+        normalize="true"
+    )
+
+    fig, ax = plt.subplots(
+        figsize=(8, 7)
+    )
+
+    ConfusionMatrixDisplay(
+        confusion_matrix=cm_normalized,
+        display_labels=class_names
+    ).plot(
+        ax=ax,
+        cmap="Blues",
+        values_format=".2f",
+        xticks_rotation=35
+    )
+
+    ax.set_title(
+        "Normalized Confusion Matrix"
+    )
+
+    fig.tight_layout()
+
+    fig.savefig(
+        MODEL_DIR / "confusion_matrix_normalized.png",
+        dpi=300,
+        bbox_inches="tight"
+    )
+
+    plt.close(fig)
+
+    # Precision, Recall, F1
+
+    precision, recall, f1, _ = (
+        precision_recall_fscore_support(
+            y_true,
+            y_pred,
+            average="macro",
+            zero_division=0
+        )
+    )
+
+    metrics = {
+
+        "test_loss": float(test_loss),
+
+        "accuracy": float(
+            accuracy_score(y_true, y_pred)
+        ),
+
+        "macro_precision": float(precision),
+
+        "macro_recall": float(recall),
+
+        "macro_f1": float(f1),
+
+        "test_samples": int(len(y_true)),
+
+        "class_names": class_names
+
+    }
+
+    # ROC AUC
+
+    try:
+
+        y_true_binary = label_binarize(
+            y_true,
+            classes=np.arange(len(class_names))
+        )
+
+        metrics["macro_roc_auc_ovr"] = float(
+            roc_auc_score(
+                y_true_binary,
+                probabilities,
+                average="macro"
+            )
+        )
+
+        fig, ax = plt.subplots(
+            figsize=(8, 6)
+        )
+
+        for index, class_name in enumerate(class_names):
+
+            fpr, tpr, _ = roc_curve(
+                y_true_binary[:, index],
+                probabilities[:, index]
+            )
+
+            ax.plot(
+                fpr,
+                tpr,
+                label=(
+                    f"{class_name} "
+                    f"(AUC={auc(fpr, tpr):.3f})"
+                )
+            )
+
+        ax.plot(
+            [0, 1],
+            [0, 1],
+            linestyle="--",
+            label="Random"
+        )
+
+        ax.set_title("ROC Curve One-vs-Rest")
+
+        ax.set_xlabel("False Positive Rate")
+        ax.set_ylabel("True Positive Rate")
+
+        ax.legend()
+        ax.grid(alpha=0.25)
+
+        fig.tight_layout()
+
+        fig.savefig(
+            MODEL_DIR / "roc_curve.png",
+            dpi=300,
+            bbox_inches="tight"
+        )
+
+        plt.close(fig)
+
+    except ValueError as error:
+
+        metrics["macro_roc_auc_ovr"] = None
+
+        metrics["roc_auc_note"] = str(error)
+
+    # Simpan hasil evaluasi
+
+    with open(
+        MODEL_DIR / "metrics.json",
+        "w",
+        encoding="utf-8"
+    ) as file:
+
+        json.dump(
+            metrics,
+            file,
+            indent=2
+        )
+
+    print("\nHASIL EVALUASI")
+
+    print(
+        json.dumps(
+            metrics,
+            indent=2
+        )
+    )
+
+    print("\nCLASSIFICATION REPORT")
+
+    print(report)
+
+    print("Model tersimpan:", model_path)
+
+    print("Hasil tersimpan:", MODEL_DIR)
+
+
+if __name__ == "__main__":
+    main()

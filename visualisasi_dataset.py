@@ -1,136 +1,283 @@
 
-import mysql.connector
-import pandas as pd
-import matplotlib.pyplot as plt
-import os
+import matplotlib
 
-def visualisasi_dataset():
+matplotlib.use("Agg")
+
+import matplotlib.pyplot as plt
+import pandas as pd
+
+from database_connection import connect_database
+
+from config import VISUALIZATION_DIR
+
+
+def main():
+
+    VISUALIZATION_DIR.mkdir(
+        parents=True,
+        exist_ok=True
+    )
+
     connection = None
 
     try:
-        print("Menghubungkan ke database MySQL...")
 
-        connection = mysql.connector.connect(
-            host="localhost",
-            user="root",
-            password="",
-            database="brain_tumor_db"
+        connection = connect_database()
+
+        # Data jumlah berdasarkan kelas
+
+        by_label = pd.read_sql("""
+
+            SELECT
+                label,
+                COUNT(*) AS jumlah
+
+            FROM images
+
+            GROUP BY label
+
+            ORDER BY label
+
+        """, connection)
+
+        # Data berdasarkan pembagian dataset
+
+        by_split = pd.read_sql("""
+
+            SELECT
+                split_name AS split,
+                COUNT(*) AS jumlah
+
+            FROM images
+
+            GROUP BY split_name
+
+            ORDER BY FIELD(
+                split_name,
+                'train',
+                'val',
+                'test'
+            )
+
+        """, connection)
+
+        # Distribusi kelas pada setiap split
+
+        detail = pd.read_sql("""
+
+            SELECT
+                label,
+                split_name AS split,
+                COUNT(*) AS jumlah
+
+            FROM images
+
+            GROUP BY label, split_name
+
+            ORDER BY label
+
+        """, connection)
+
+        # Resolusi gambar
+
+        dimensions = pd.read_sql("""
+
+            SELECT
+                width,
+                height
+
+            FROM images
+
+        """, connection)
+
+        # VISUALISASI 1
+        # Distribusi jumlah gambar per kelas
+
+        fig, ax = plt.subplots(
+            figsize=(9, 5)
         )
 
-        # Mengambil data dari database
-        query = "SELECT label, split FROM images"
-        df = pd.read_sql(query, connection)
-
-        connection.close()
-        connection = None
-
-        print("Koneksi database berhasil!")
-        print("Total data:", len(df))
-
-        # Membuat folder visualisasi
-        os.makedirs("visualisasi", exist_ok=True)
-
-        # Menghitung jumlah data
-        jumlah_label = df["label"].value_counts()
-        jumlah_split = df["split"].value_counts()
-
-        distribusi = pd.crosstab(
-            df["label"],
-            df["split"]
+        bars = ax.bar(
+            by_label["label"],
+            by_label["jumlah"]
         )
 
-        # Membuat tampilan 4 grafik sekaligus
-        fig, axes = plt.subplots(2, 2, figsize=(14, 10))
-
-        fig.suptitle(
-            "VISUALISASI DATASET BRAIN TUMOR",
-            fontsize=16,
-            fontweight="bold"
+        ax.bar_label(
+            bars,
+            padding=3
         )
 
-        # 1. Grafik jumlah kategori tumor
-        jumlah_label.plot(
+        ax.set_title(
+            "Distribusi Jumlah Gambar per Kelas"
+        )
+
+        ax.set_xlabel("Kelas")
+        ax.set_ylabel("Jumlah Gambar")
+
+        ax.grid(
+            axis="y",
+            alpha=0.25
+        )
+
+        fig.tight_layout()
+
+        fig.savefig(
+            VISUALIZATION_DIR /
+            "01_distribusi_kelas.png",
+            dpi=300
+        )
+
+        plt.close(fig)
+
+        # VISUALISASI 2
+        # Distribusi train validation test
+
+        fig, ax = plt.subplots(
+            figsize=(8, 5)
+        )
+
+        bars = ax.bar(
+            by_split["split"],
+            by_split["jumlah"]
+        )
+
+        ax.bar_label(
+            bars,
+            padding=3
+        )
+
+        ax.set_title(
+            "Distribusi Dataset Train, Validation, dan Test"
+        )
+
+        ax.set_xlabel("Pembagian Dataset")
+        ax.set_ylabel("Jumlah Gambar")
+
+        ax.grid(
+            axis="y",
+            alpha=0.25
+        )
+
+        fig.tight_layout()
+
+        fig.savefig(
+            VISUALIZATION_DIR /
+            "02_distribusi_split.png",
+            dpi=300
+        )
+
+        plt.close(fig)
+
+        # VISUALISASI 3
+        # Distribusi setiap kelas pada setiap split
+
+        pivot = detail.pivot(
+            index="label",
+            columns="split",
+            values="jumlah"
+        ).fillna(0)
+
+        pivot = pivot.reindex(
+            columns=["train", "val", "test"],
+            fill_value=0
+        )
+
+        fig, ax = plt.subplots(
+            figsize=(10, 6)
+        )
+
+        pivot.plot(
             kind="bar",
-            ax=axes[0, 0]
+            ax=ax
         )
 
-        axes[0, 0].set_title(
-            "Jumlah Gambar Berdasarkan Kategori Tumor"
-        )
-        axes[0, 0].set_xlabel("Kategori Tumor")
-        axes[0, 0].set_ylabel("Jumlah Gambar")
-        axes[0, 0].tick_params(axis="x", rotation=0)
-
-        # 2. Grafik persentase kategori tumor
-        jumlah_label.plot(
-            kind="pie",
-            autopct="%1.1f%%",
-            startangle=90,
-            ax=axes[0, 1]
+        ax.set_title(
+            "Distribusi Kelas pada Train, Validation, dan Test"
         )
 
-        axes[0, 1].set_title(
-            "Persentase Kategori Brain Tumor"
-        )
-        axes[0, 1].set_ylabel("")
+        ax.set_xlabel("Kelas")
+        ax.set_ylabel("Jumlah Gambar")
 
-        # 3. Grafik perbandingan train dan test
-        jumlah_split.plot(
-            kind="bar",
-            ax=axes[1, 0]
+        ax.tick_params(
+            axis="x",
+            rotation=0
         )
 
-        axes[1, 0].set_title(
-            "Perbandingan Dataset Train dan Test"
-        )
-        axes[1, 0].set_xlabel("Pembagian Dataset")
-        axes[1, 0].set_ylabel("Jumlah Gambar")
-        axes[1, 0].tick_params(axis="x", rotation=0)
+        ax.legend(title="Split")
 
-        # 4. Grafik distribusi kategori train dan test
-        distribusi.plot(
-            kind="bar",
-            ax=axes[1, 1]
+        ax.grid(
+            axis="y",
+            alpha=0.25
         )
 
-        axes[1, 1].set_title(
-            "Distribusi Kategori Train dan Test"
-        )
-        axes[1, 1].set_xlabel("Kategori Tumor")
-        axes[1, 1].set_ylabel("Jumlah Gambar")
-        axes[1, 1].tick_params(axis="x", rotation=0)
-        axes[1, 1].legend(title="Dataset")
+        fig.tight_layout()
 
-        # Mengatur tata letak grafik
-        plt.tight_layout(rect=[0, 0, 1, 0.95])
-
-        # Menyimpan seluruh grafik
-        plt.savefig(
-            "visualisasi/semua_grafik.png",
-            dpi=300,
-            bbox_inches="tight"
+        fig.savefig(
+            VISUALIZATION_DIR /
+            "03_distribusi_kelas_per_split.png",
+            dpi=300
         )
 
-        # Menampilkan seluruh grafik sekaligus
-        plt.show()
+        plt.close(fig)
 
-        print("\n====================================")
-        print("VISUALISASI DATASET BERHASIL")
-        print("====================================")
-        print("Total gambar:", len(df))
-        print("Jumlah kategori:", len(jumlah_label))
-        print("Jumlah pembagian:", len(jumlah_split))
-        print("Grafik tersimpan di folder visualisasi.")
-        print("File: semua_grafik.png")
-        print("====================================")
+        # VISUALISASI 4
+        # Distribusi resolusi gambar
 
-    except Exception as error:
-        print("Terjadi kesalahan:", error)
+        fig, ax = plt.subplots(
+            figsize=(8, 5)
+        )
+
+        ax.hist(
+            dimensions["width"],
+            bins=25,
+            alpha=0.65,
+            label="Lebar"
+        )
+
+        ax.hist(
+            dimensions["height"],
+            bins=25,
+            alpha=0.65,
+            label="Tinggi"
+        )
+
+        ax.set_title(
+            "Distribusi Resolusi Gambar MRI Asli"
+        )
+
+        ax.set_xlabel("Ukuran Piksel")
+        ax.set_ylabel("Frekuensi")
+
+        ax.legend()
+        ax.grid(
+            axis="y",
+            alpha=0.25
+        )
+
+        fig.tight_layout()
+
+        fig.savefig(
+            VISUALIZATION_DIR /
+            "04_distribusi_resolusi.png",
+            dpi=300
+        )
+
+        plt.close(fig)
+
+        print(
+            "Empat visualisasi berhasil dibuat."
+        )
+
+        print(
+            "Lokasi:",
+            VISUALIZATION_DIR
+        )
 
     finally:
-        if connection is not None and connection.is_connected():
+
+        if connection and connection.is_connected():
             connection.close()
 
 
 if __name__ == "__main__":
-    visualisasi_dataset()
+    main()

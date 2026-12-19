@@ -1,31 +1,57 @@
 
 import mysql.connector
 
+from config import (
+    MYSQL_CONFIG,
+    DATABASE_NAME
+)
+
+
 def connect_database():
+
+    config = dict(MYSQL_CONFIG)
+
+    config["database"] = DATABASE_NAME
+
+    return mysql.connector.connect(**config)
+
+
+def main():
+
+    connection = None
+    cursor = None
+
     try:
-        connection = mysql.connector.connect(
-            host="localhost",
-            user="root",
-            password="",
-            database="brain_tumor_db"
+
+        connection = connect_database()
+
+        cursor = connection.cursor()
+
+        cursor.execute(
+            "SELECT COUNT(*) FROM images"
         )
 
-        if connection.is_connected():
-            print("Koneksi MySQL berhasil!")
+        total = cursor.fetchone()[0]
 
-            cursor = connection.cursor()
+        print("Koneksi MySQL berhasil.")
 
-            cursor.execute("SELECT COUNT(*) FROM images")
-            total = cursor.fetchone()[0]
-
-            print("Total data gambar MRI:", total)
-
-            cursor.close()
-            connection.close()
+        print(
+            "Jumlah metadata gambar:",
+            total
+        )
 
     except mysql.connector.Error as error:
-        print("Koneksi database gagal:", error)
+
+        print("Koneksi gagal:", error)
+
+    finally:
+
+        if cursor:
+            cursor.close()
+
+        if connection and connection.is_connected():
+            connection.close()
 
 
 if __name__ == "__main__":
-    connect_database()
+    main()
